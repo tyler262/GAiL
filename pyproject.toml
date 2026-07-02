@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gail"
+version = "0.1.0"
+description = "GAiL - General AI Leader for Tribal Wars. Made by AI, for AI."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=0.90.0",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+gail = "gail.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["gail*"]
