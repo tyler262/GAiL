@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+gail_data/
+gail.json
+.venv/
+venv/
+.env

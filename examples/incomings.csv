@@ -1,0 +1,4 @@
+target_x,target_y,origin_x,origin_y,arrival,type,note
+501,499,489,478,2026-07-05 18:42:11,attack,tagged as ram train
+501,499,489,478,2026-07-05 18:42:12,attack,
+502,498,472,466,2026-07-05 19:03:40,attack,probably fake - single unit speed
