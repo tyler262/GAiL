@@ -39,6 +39,11 @@ class Config:
     base_url: str = ""  # override; otherwise derived from world
     data_dir: str = DATA_DIR
     anthropic_api_key: str = ""  # optional; env ANTHROPIC_API_KEY also works
+    discord_bot_token: str = ""   # leader side: reads the intel channel
+    discord_channel_id: str = ""  # the #gail-intel channel id
+    discord_webhook_url: str = ""  # what members paste into Scout (kept for reference)
+    auto_sync_minutes: int = 0    # >0 = background world sync + Discord ingest (server mode)
+    listen_host: str = "127.0.0.1"  # set to 0.0.0.0 only behind HTTPS on a server
     diplomacy: dict = field(default_factory=dict)  # kept in DB; here only for reference
 
     @property
@@ -60,7 +65,8 @@ def load(path: str = CONFIG_FILE) -> Config:
     if p.exists():
         raw = json.loads(p.read_text())
         for key in ("world", "my_tribe", "server_utc_offset_hours", "base_url", "data_dir",
-                    "anthropic_api_key"):
+                    "anthropic_api_key", "discord_bot_token", "discord_channel_id",
+                    "discord_webhook_url", "auto_sync_minutes", "listen_host"):
             if key in raw:
                 setattr(cfg, key, raw[key])
     if os.environ.get("GAIL_WORLD"):
@@ -78,6 +84,11 @@ def save(cfg: Config, path: str = CONFIG_FILE) -> None:
                 "base_url": cfg.base_url,
                 "data_dir": cfg.data_dir,
                 "anthropic_api_key": cfg.anthropic_api_key,
+                "discord_bot_token": cfg.discord_bot_token,
+                "discord_channel_id": cfg.discord_channel_id,
+                "discord_webhook_url": cfg.discord_webhook_url,
+                "auto_sync_minutes": cfg.auto_sync_minutes,
+                "listen_host": cfg.listen_host,
             },
             indent=2,
         )

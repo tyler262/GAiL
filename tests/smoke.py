@@ -96,6 +96,62 @@ def main():
     system = ai._build_system()
     assert "CREATE TABLE" in system and "EVIL" in system
 
+    # ── intel packages: parse copied-page text, build, import ──────────────
+    from gail import intelformat as itf
+
+    troops_page = (
+        "Village\tspear\tsword\taxe\tspy\tlight\theavy\tram\tcat\tsnob\n"
+        "AliceCap (501|499) K49\t2000\t2000\t0\t120\t0\t300\t0\t20\t0\n"
+        "Alice2 (502|498) K49\t0\t0\t6800\t80\t2900\t0\t250\t50\t1\n")
+    rows = itf.parse_troops(troops_page)
+    assert len(rows) == 2 and rows[1]["units"]["axe"] == 6800, rows
+
+    inc_page = ("Attack on AliceCap (501|499)\tAliceCap (501|499)\t"
+                "MalCap (512|488)\tMallory\ttoday at 18:42:11\n")
+    incs = itf.parse_incomings(inc_page)
+    assert incs[0]["target_x"] == 501 and incs[0]["origin_x"] == 512, incs
+    assert incs[0]["arrival"].endswith("18:42:11")
+
+    cmd_page = "Attack on MalCap (512|488)\t05.07.2026 07:00:00\n"
+    cmds = itf.parse_commands(cmd_page)
+    assert cmds[0]["target_x"] == 512 and cmds[0]["arrival"] == "2026-07-05 07:00:00", cmds
+
+    pkg = itf.build_package("en154", "Alice",
+                            {"troops": rows, "incomings": incs, "commands": cmds},
+                            raw={"troops": troops_page})
+    assert itf.is_package(pkg)
+    result = importers.import_package(conn, pkg, source="file")
+    assert result["player"] == "Alice" and result["counts"]["troops"] == 2, result
+    n = conn.execute("SELECT COUNT(*) n FROM intel_packages").fetchone()["n"]
+    assert n == 1
+    rep = conn.execute("SELECT reporter FROM incomings WHERE origin_x=512").fetchone()
+    assert rep["reporter"] == "Alice"
+    # re-import replaces (per member), doesn't duplicate
+    importers.import_package(conn, pkg, source="file")
+    n = conn.execute("SELECT COUNT(*) n FROM commands WHERE player='Alice'").fetchone()["n"]
+    assert n == 1, n
+
+    # ── auth: users, passwords, tokens, budgets ─────────────────────────────
+    from gail import auth
+    assert not auth.enabled(conn)
+    auth.add_user(conn, "Tyler", "secretpass99", is_admin=True, daily_budget_usd=20)
+    auth.add_user(conn, "coleader", "alsosecret1", daily_budget_usd=3)
+    assert auth.enabled(conn)
+    assert auth.verify_password(conn, "tyler", "secretpass99")["is_admin"] == 1
+    assert auth.verify_password(conn, "tyler", "wrong") is None
+    token = auth.make_token(conn, "coleader")
+    assert auth.check_token(conn, token)["username"] == "coleader"
+    assert auth.check_token(conn, token + "x") is None
+    user = dict(conn.execute("SELECT * FROM users WHERE username='coleader'").fetchone())
+    assert 2.9 < auth.budget_left(conn, user) <= 3.0
+    auth.record_usage(conn, "coleader", {"input_tokens": 200000, "output_tokens": 80000})
+    assert auth.budget_left(conn, user) < 1.0  # 200k in + 80k out = ~$3
+    try:
+        auth.add_user(conn, "x", "short")
+        assert False, "short password accepted"
+    except ValueError:
+        pass
+
     print("smoke: all assertions passed")
 
 

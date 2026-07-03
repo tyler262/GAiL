@@ -127,7 +127,8 @@ class GailAI:
                      for r in c.execute("SELECT tribe_tag, relation FROM diplomacy")}
         counts = {t: c.execute(f"SELECT COUNT(*) n FROM {t}").fetchone()["n"]
                   for t in ("tribes", "players", "villages", "conquers", "troops",
-                            "incomings", "buildings")}
+                            "incomings", "buildings", "commands", "support",
+                            "intel_packages")}
         last_sync = db.get_meta(c, "last_sync_utc", "never")
         world_speed = db.get_meta(c, "config_speed", "?")
         unit_modifier = db.get_meta(c, "config_unit_speed", "?")
@@ -151,9 +152,13 @@ DATA MODEL — you have read-only SQL over this SQLite schema:
 Notes on the data:
 - villages.player_id = 0 means barbarian; players.tribe_id = 0 means tribeless.
 - Coordinates: a village is written "x|y" in game. Distance is euclidean.
-- troops / incomings / buildings are intel imported from our members — they cover
-  only what members shared, and rows carry updated_at/imported_at so you can judge
-  freshness. World data (villages/players/tribes/conquers/kill_stats) is complete.
+- troops / support / buildings / incomings / commands are intel imported from our
+  members (via GAiL Scout packages) — they cover only what members shared, and rows
+  carry updated_at/imported_at so you can judge freshness. intel_packages records
+  who sent data and when: use it to spot members with stale or missing intel.
+  World data (villages/players/tribes/conquers/kill_stats) is complete.
+- troops = at home in own village; support = stationed away (reporter = owner);
+  commands = members' own attacks/support in transit (troops committed, not home).
 - kill_stats kinds: 'att' (ODA, attacker), 'def' (ODD, defender), 'all' (OD).
 - incomings.arrival and all op times are SERVER time.
 
@@ -246,6 +251,8 @@ HOW TO OPERATE:
         on_tool = on_tool or (lambda name, args: None)
         self.messages.append({"role": "user", "content": user_message})
         final_text = []
+        self.last_usage = {"input_tokens": 0, "output_tokens": 0,
+                           "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
 
         while True:
             with self.client.messages.stream(
@@ -262,6 +269,8 @@ HOW TO OPERATE:
                     final_text.append(text)
                 response = stream.get_final_message()
 
+            for key in self.last_usage:
+                self.last_usage[key] += getattr(response.usage, key, 0) or 0
             self.messages.append({"role": "assistant", "content": response.content})
 
             if response.stop_reason != "tool_use":

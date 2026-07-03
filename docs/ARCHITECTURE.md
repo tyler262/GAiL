@@ -8,26 +8,68 @@ Flow diagrams for the whole system. (GitHub renders these automatically.)
 flowchart LR
     subgraph sources [Data sources]
         TW["Game world data<br/>(public, hourly)<br/>villages · players · tribes<br/>conquers · kill stats · world config"]
-        MEMBERS["Tribe members<br/>(private intel, CSV)<br/>troops · incomings · buildings"]
+        SCOUT["Members' GAiL-Scout.exe<br/>troops · support · buildings<br/>incomings · commands"]
         LEADER_IN["Leadership<br/>tribe tag · allies/enemies"]
     end
 
-    subgraph gail [GAiL app - runs on the leader's PC]
-        SYNC["Sync"]
-        IMPORT["Intel import"]
+    DISCORD["#gail-intel channel<br/>(private Discord)"]
+
+    subgraph gail [GAiL - leader's PC or tribe server]
+        SYNC["Sync + Discord ingest<br/>(scheduled on server)"]
         DB[("SQLite database<br/>gail_data/gail.db")]
         TOOLS["AI tools<br/>sql · travel_time<br/>plan_landing · server_time"]
-        UI["War Room UI<br/>(browser, local only)"]
+        UI["War Room UI<br/>login + per-user AI budgets"]
     end
 
     CLAUDE["Claude<br/>(the AI leader)"]
 
-    TW -->|Sync button| SYNC --> DB
-    MEMBERS -->|Intel tab| IMPORT --> DB
+    TW --> SYNC --> DB
+    SCOUT -->|webhook| DISCORD -->|bot token| SYNC
     LEADER_IN -->|Settings + Diplomacy tabs| DB
     UI <-->|chat| CLAUDE
     CLAUDE <-->|tool calls| TOOLS <--> DB
     CLAUDE -->|marching orders, defense plans| UI
+```
+
+## 1b. Member intel pipeline (Scout)
+
+```mermaid
+sequenceDiagram
+    actor M as Member
+    participant B as Their browser (logged in)
+    participant S as GAiL-Scout.exe
+    participant D as Discord #gail-intel
+    participant G as GAiL (leader/server)
+
+    M->>S: click "Open page" (e.g. Troops)
+    S->>B: opens the in-game overview
+    M->>B: Ctrl+A, Ctrl+C
+    S->>S: clipboard watcher parses the copy → ✓
+    Note over S: repeat per section (~60s total)
+    M->>S: "Send to tribe"
+    S->>D: package posted via webhook<br/>(parsed rows + raw text)
+    G->>D: on every sync: read new messages (bot)
+    G->>G: import → troops / support / buildings /<br/>incomings / commands tables
+```
+
+Scout never logs in and never calls the game servers — it only reads what the member
+copied from pages they were already viewing, which keeps members clear of the game's
+external-tool rules.
+
+## 1c. Who can use the AI (and where the key lives)
+
+```mermaid
+flowchart LR
+    KEY["Anthropic API key<br/>(gail.json on the server — only there)"]
+    subgraph server [Tribe server - $5/mo VPS]
+        GAIL["GAiL war room<br/>HTTPS via Caddy"]
+        BUDGET["per-account daily budgets<br/>(blocks overspend, resets 00:00 UTC)"]
+    end
+    L["You (admin account)"] -->|password| GAIL
+    C1["Co-leader accounts"] -->|password| GAIL
+    M["Members"] -.->|no login, no key —<br/>they only submit intel via Scout| GAIL
+    GAIL --- BUDGET
+    KEY --- GAIL
 ```
 
 ## 2. Asking the AI leader a question

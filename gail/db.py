@@ -92,13 +92,69 @@ CREATE TABLE IF NOT EXISTS buildings (
     PRIMARY KEY (village_x, village_y, building)
 );
 
+CREATE TABLE IF NOT EXISTS commands (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    player     TEXT,              -- whose command (reporter)
+    origin_x   INTEGER, origin_y INTEGER,
+    target_x   INTEGER, target_y INTEGER,
+    arrival    TEXT,              -- server time
+    kind       TEXT,              -- 'attack' | 'support' | 'return'
+    imported_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS support (
+    village_x  INTEGER,           -- village where the support is stationed
+    village_y  INTEGER,
+    unit       TEXT,
+    count      INTEGER,
+    reporter   TEXT,              -- member who owns/reported these troops
+    updated_at TEXT,
+    PRIMARY KEY (village_x, village_y, unit, reporter)
+);
+
+CREATE TABLE IF NOT EXISTS intel_packages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    player      TEXT,
+    captured_at TEXT,
+    world       TEXT,
+    sections    TEXT,             -- comma list of what was included
+    raw_json    TEXT,             -- full package (re-parseable later)
+    source      TEXT,             -- 'discord' | 'file'
+    imported_at TEXT
+);
+
 -- ── leadership state ────────────────────────────────────────────────────────
 
 CREATE TABLE IF NOT EXISTS diplomacy (
     tribe_tag TEXT PRIMARY KEY,
     relation  TEXT               -- 'ally' | 'nap' | 'enemy'
 );
+
+-- ── multi-user (server mode) ────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS users (
+    username   TEXT PRIMARY KEY,
+    pass_hash  TEXT,
+    salt       TEXT,
+    is_admin   INTEGER DEFAULT 0,
+    daily_budget_usd REAL DEFAULT 3.0,
+    created_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+    username      TEXT,
+    day           TEXT,           -- 'YYYY-MM-DD' (UTC)
+    input_tokens  INTEGER DEFAULT 0,
+    output_tokens INTEGER DEFAULT 0,
+    cost_usd      REAL DEFAULT 0,
+    PRIMARY KEY (username, day)
+);
 """
+
+# Columns added after the first release; applied to pre-existing databases.
+MIGRATIONS = [
+    "ALTER TABLE incomings ADD COLUMN reporter TEXT",
+]
 
 
 def connect(db_path: Path, readonly: bool = False) -> sqlite3.Connection:
@@ -109,6 +165,11 @@ def connect(db_path: Path, readonly: bool = False) -> sqlite3.Connection:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(db_path)
         conn.executescript(SCHEMA)
+        for stmt in MIGRATIONS:
+            try:
+                conn.execute(stmt)
+            except sqlite3.OperationalError:
+                pass  # already applied
     conn.row_factory = sqlite3.Row
     return conn
 

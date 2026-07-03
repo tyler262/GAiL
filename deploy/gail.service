@@ -1,0 +1,17 @@
+[Unit]
+Description=GAiL - Tribal Wars AI leader war room
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/gail
+ExecStart=/opt/gail/.venv/bin/python -m gail ui --no-browser --host 127.0.0.1
+Restart=on-failure
+RestartSec=5
+# gail.json and gail_data/ live in /opt/gail
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -5,6 +5,7 @@ them from in-game overviews or their own exports.
 """
 
 import csv
+import json
 import sqlite3
 from datetime import datetime, timezone
 
@@ -70,6 +71,81 @@ def import_incomings(conn: sqlite3.Connection, path: str, replace: bool = False)
             n += 1
     conn.commit()
     return n
+
+
+def import_package(conn: sqlite3.Connection, pkg: dict, source: str = "file") -> dict:
+    """Import a GAiL Scout intel package (see gail/intelformat.py).
+
+    Data is replaced per member: their troop/support/building rows are updated,
+    their old incomings/commands are cleared and re-inserted. The raw package is
+    kept in intel_packages so it can be re-parsed after parser upgrades.
+    """
+    from . import intelformat
+
+    pkg = intelformat.reparse_package(pkg)  # apply the newest parsers to raw text
+    player = (pkg.get("player") or "unknown").strip()
+    sections = pkg.get("sections") or {}
+    now = _now()
+    counts = {}
+
+    for row in sections.get("troops", []):
+        for unit, count in (row.get("units") or {}).items():
+            conn.execute(
+                "INSERT INTO troops(village_x,village_y,unit,count,updated_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(village_x,village_y,unit) DO UPDATE SET "
+                "count = excluded.count, updated_at = excluded.updated_at",
+                (row["x"], row["y"], unit, int(count), now))
+        counts["troops"] = counts.get("troops", 0) + 1
+
+    if "support" in sections:
+        conn.execute("DELETE FROM support WHERE reporter = ?", (player,))
+        for row in sections["support"]:
+            for unit, count in (row.get("units") or {}).items():
+                if int(count):
+                    conn.execute(
+                        "INSERT OR REPLACE INTO support"
+                        "(village_x,village_y,unit,count,reporter,updated_at) "
+                        "VALUES(?,?,?,?,?,?)",
+                        (row["x"], row["y"], unit, int(count), player, now))
+            counts["support"] = counts.get("support", 0) + 1
+
+    for row in sections.get("buildings", []):
+        for building, level in (row.get("levels") or {}).items():
+            conn.execute(
+                "INSERT INTO buildings(village_x,village_y,building,level,updated_at) "
+                "VALUES(?,?,?,?,?) ON CONFLICT(village_x,village_y,building) DO UPDATE SET "
+                "level = excluded.level, updated_at = excluded.updated_at",
+                (row["x"], row["y"], building, int(level), now))
+        counts["buildings"] = counts.get("buildings", 0) + 1
+
+    if "incomings" in sections:
+        conn.execute("DELETE FROM incomings WHERE reporter = ?", (player,))
+        for row in sections["incomings"]:
+            conn.execute(
+                "INSERT INTO incomings(target_x,target_y,origin_x,origin_y,arrival,"
+                "type,note,reporter,imported_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (row["target_x"], row["target_y"], row.get("origin_x"),
+                 row.get("origin_y"), row["arrival"], row.get("type", "attack"),
+                 row.get("note", ""), player, now))
+            counts["incomings"] = counts.get("incomings", 0) + 1
+
+    if "commands" in sections:
+        conn.execute("DELETE FROM commands WHERE player = ?", (player,))
+        for row in sections["commands"]:
+            conn.execute(
+                "INSERT INTO commands(player,origin_x,origin_y,target_x,target_y,"
+                "arrival,kind,imported_at) VALUES(?,?,?,?,?,?,?,?)",
+                (player, row.get("origin_x"), row.get("origin_y"), row["target_x"],
+                 row["target_y"], row["arrival"], row.get("kind", "attack"), now))
+            counts["commands"] = counts.get("commands", 0) + 1
+
+    conn.execute(
+        "INSERT INTO intel_packages(player,captured_at,world,sections,raw_json,"
+        "source,imported_at) VALUES(?,?,?,?,?,?,?)",
+        (player, pkg.get("captured_at", ""), pkg.get("world", ""),
+         ",".join(sections.keys()), json.dumps(pkg), source, now))
+    conn.commit()
+    return {"player": player, "counts": counts}
 
 
 def import_buildings(conn: sqlite3.Connection, path: str) -> int:

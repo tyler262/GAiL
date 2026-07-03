@@ -34,9 +34,11 @@ landing planner), then let the AI do the leading.
    current): `map/village.txt`, `map/player.txt`, `map/ally.txt`, `map/conquer.txt`,
    `map/kill_att.txt`, `map/kill_def.txt`, `map/kill_all.txt`, and the world/unit config
    from `interface.php`.
-2. **Tribe-shared intel** (private — the game doesn't publish it, so your members
-   export/paste it): troop counts per village, incoming attacks, building levels.
-   Imported from simple CSV files (see `examples/`).
+2. **Tribe-shared intel** (private — the game doesn't publish it): troop counts,
+   support positions, buildings, incomings, commands in transit. Members collect it
+   with **GAiL Scout** (a tiny exe, ~60 seconds of copying, no login, no game-server
+   requests) and it flows to you automatically through a private Discord channel.
+   Manual CSV import still works too (see `examples/`).
 3. **Diplomacy** you declare: which tribes are allies, NAPs, enemies.
 
 ## The War Room (recommended — no terminal needed)
@@ -69,6 +71,29 @@ scripts\build_exe.bat        →  dist\GAiL.exe
 `gail.json` and `gail_data\` next to the exe, so the whole folder is portable:
 zip it and hand it to the next leader, settings and intel included.
 (macOS/Linux: `bash scripts/build_exe.sh` → `dist/GAiL`.)
+
+### The member pipeline (GAiL Scout + Discord)
+
+```
+member's browser ──copy──▶ GAiL-Scout.exe ──webhook──▶ #gail-intel ──bot──▶ your GAiL DB
+   (game overview pages)     (parses, packages)          (Discord)        (auto on sync)
+```
+
+1. Build the member exe once: `scripts\build_scout_exe.bat` → `dist\GAiL-Scout.exe`;
+   hand it to members with the webhook URL. Their flow: [docs/MEMBER_GUIDE.md](docs/MEMBER_GUIDE.md)
+2. Discord setup (5 min, webhook + read-only bot): [docs/DISCORD.md](docs/DISCORD.md)
+3. Packages carry the raw page text too, so if the game changes its page layout,
+   already-sent intel can be re-parsed after a GAiL update — nothing is lost.
+
+### Server mode (co-leaders, no key sharing)
+
+Run GAiL on a ~$5/mo VPS: co-leaders log in with **accounts** (never your API key),
+each with a **daily AI budget**; world sync + Discord ingest run on a schedule.
+One-command install + guide: [docs/SERVER.md](docs/SERVER.md).
+
+```bash
+python -m gail user add yourname --admin --budget 20   # switches login on
+```
 
 **How it works:** see the flow diagrams in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

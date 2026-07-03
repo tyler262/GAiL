@@ -103,7 +103,9 @@ input:focus,textarea:focus{outline:1px solid var(--accent)}
   <span class="badge">world <b id="hWorld">—</b></span>
   <span class="badge">tribe <b id="hTribe">—</b></span>
   <span class="badge" id="hSync">last sync: —</span>
+  <span class="badge" id="hUser" style="display:none"></span>
   <button class="btn ghost" id="syncBtn" onclick="doSync()">&#8635; Sync world data</button>
+  <button class="btn ghost" id="logoutBtn" style="display:none" onclick="doLogout()">Log out</button>
 </header>
 <div id="banner"></div>
 <nav>
@@ -140,8 +142,19 @@ input:focus,textarea:focus{outline:1px solid var(--accent)}
 </section>
 
 <section class="tab" id="tab-intel">
-  <p class="hint" style="margin-top:0">Members export or paste their data into these three formats.
-  Pick a CSV file or paste the rows directly, then import. Column headers are required.</p>
+  <div class="card"><h3>Member packages (GAiL Scout)</h3>
+    <p class="hint">Members run <b>GAiL-Scout.exe</b>, copy their overview pages, and hit Send —
+    packages land in your Discord intel channel and are ingested automatically on every sync.
+    You can also ingest now, or drop a package file a member sent you directly.</p>
+    <div class="row">
+      <button class="btn" onclick="ingestDiscord()">&#128229; Ingest from Discord now</button>
+      <input type="file" id="pkgFile" accept=".json,.gailintel">
+      <button class="btn ghost" onclick="importPackage()">Import package file</button>
+      <span class="hint" id="res-pkg"></span>
+    </div>
+    <div id="pkgList" class="hint" style="margin-top:10px">No packages yet.</div>
+  </div>
+  <p class="hint">Manual CSV imports (the old way — still works). Column headers required.</p>
   <div class="cols">
     <div class="card"><h3>Troop counts</h3>
       <p class="hint">x,y,spear,sword,axe,archer,spy,light,marcher,heavy,ram,catapult,knight,snob<br>
@@ -193,9 +206,35 @@ input:focus,textarea:focus{outline:1px solid var(--accent)}
     <div class="row"><label>Anthropic API key</label>
       <input id="set-key" type="password" placeholder="sk-ant-... (stored in gail.json)" style="flex:1"></div>
     <p class="hint">The API key powers the AI leader — get one at console.anthropic.com.
-    It stays on this computer.</p>
+    It stays on this machine; co-leaders log in with accounts, never with the key.</p>
     <button class="btn" onclick="saveSettings()">Save settings</button>
     <span class="hint" id="set-res"></span></div>
+
+  <div class="card" style="max-width:640px"><h3>Discord intel pipeline</h3>
+    <div class="row"><label>Webhook URL (for members)</label>
+      <input id="set-webhook" placeholder="https://discord.com/api/webhooks/..." style="flex:1"></div>
+    <div class="row"><label>Bot token</label>
+      <input id="set-bottoken" type="password" placeholder="kept in gail.json" style="flex:1"></div>
+    <div class="row"><label>Intel channel ID</label>
+      <input id="set-channel" placeholder="right-click channel &rarr; Copy ID"></div>
+    <div class="row"><label>Auto sync (minutes)</label>
+      <input id="set-autosync" type="number" min="0" step="5" style="width:100px">
+      <span class="hint">0 = only when you click Sync (server: 60 is good)</span></div>
+    <p class="hint">Setup guide: <b>docs/DISCORD.md</b>. Members paste the webhook URL into
+    their Scout; the bot token lets GAiL read the channel.</p>
+    <button class="btn" onclick="saveSettings()">Save settings</button></div>
+
+  <div class="card" style="max-width:640px" id="usersCard" hidden><h3>War-room accounts</h3>
+    <div id="userList"></div>
+    <div class="row" style="margin-top:8px">
+      <input id="u-name" placeholder="username" style="width:130px">
+      <input id="u-pass" type="password" placeholder="password (8+ chars)" style="width:170px">
+      <input id="u-budget" type="number" value="3" step="1" min="0" style="width:70px" title="daily AI budget USD">
+      <label class="hint"><input type="checkbox" id="u-admin"> admin</label>
+      <button class="btn mini" onclick="addUser()">Add</button>
+    </div>
+    <p class="hint">Each account gets a daily AI budget (USD). Once any account exists,
+    the war room requires login — create your own admin account first!</p></div>
 </section>
 
 </main>
@@ -257,9 +296,20 @@ async function refresh(){
   const c=STATE.config;
   hWorld.textContent=c.world; hTribe.textContent=c.my_tribe||"not set";
   hSync.textContent="last sync: "+(STATE.last_sync||"never");
+  const u=STATE.user;
+  if(u&&!u.local_mode){
+    const hu=document.getElementById("hUser");hu.style.display="";
+    hu.innerHTML=`<b>${esc(u.username)}</b>${u.budget_left!==null?` · $${u.budget_left} left today`:""}`;
+    document.getElementById("logoutBtn").style.display="";
+  }
   document.getElementById("set-world").value=c.world;
   document.getElementById("set-tribe").value=c.my_tribe;
   document.getElementById("set-offset").value=c.server_utc_offset_hours;
+  document.getElementById("set-webhook").value=c.discord_webhook_url||"";
+  document.getElementById("set-channel").value=c.discord_channel_id||"";
+  document.getElementById("set-autosync").value=c.auto_sync_minutes||0;
+  loadPackages();
+  if(u&&u.is_admin){document.getElementById("usersCard").hidden=false;loadUsers();}
   const st=document.getElementById("stats");st.innerHTML="";
   for(const [k,v] of Object.entries(STATE.counts)){
     st.insertAdjacentHTML("beforeend",
@@ -340,10 +390,70 @@ async function saveSettings(){
       world:document.getElementById("set-world").value.trim(),
       my_tribe:document.getElementById("set-tribe").value.trim(),
       server_utc_offset_hours:parseFloat(document.getElementById("set-offset").value||"0"),
-      anthropic_api_key:document.getElementById("set-key").value.trim()});
+      anthropic_api_key:document.getElementById("set-key").value.trim(),
+      discord_webhook_url:document.getElementById("set-webhook").value.trim(),
+      discord_bot_token:document.getElementById("set-bottoken").value.trim(),
+      discord_channel_id:document.getElementById("set-channel").value.trim(),
+      auto_sync_minutes:parseInt(document.getElementById("set-autosync").value||"0")});
     document.getElementById("set-key").value="";
+    document.getElementById("set-bottoken").value="";
     res.textContent="saved ✓";refresh();
   }catch(e){res.textContent="error: "+e.message}
+}
+
+async function doLogout(){await api("/api/logout",{});location.reload()}
+
+async function ingestDiscord(){
+  const res=document.getElementById("res-pkg");res.innerHTML='<span class="spin"></span>';
+  try{const out=await api("/api/ingest/discord",{});
+    res.textContent=out.error?("error: "+out.error):`imported ${out.imported}, skipped ${out.skipped} ✓`;
+    refresh();
+  }catch(e){res.textContent="error: "+e.message}
+}
+
+async function importPackage(){
+  const fileEl=document.getElementById("pkgFile"),res=document.getElementById("res-pkg");
+  if(!fileEl.files.length){res.textContent="pick a .gailintel.json file first";return}
+  try{
+    const out=await api("/api/import/package",{package:await fileEl.files[0].text()});
+    res.textContent=`imported from ${out.player} ✓`;refresh();
+  }catch(e){res.textContent="error: "+e.message}
+}
+
+async function loadPackages(){
+  const out=await api("/api/packages");
+  const el=document.getElementById("pkgList");
+  if(!out.packages.length){el.textContent="No packages yet.";return}
+  el.innerHTML=out.packages.slice(0,15).map(p=>
+    `<div class="dipl-item"><b style="min-width:110px">${esc(p.player)}</b>
+     <span class="hint" style="flex:1">${esc(p.sections||"raw only")} · via ${esc(p.source)}
+     · captured ${esc((p.captured_at||"").replace("T"," ").slice(0,16))}</span></div>`).join("");
+}
+
+async function loadUsers(){
+  const out=await api("/api/users");
+  document.getElementById("userList").innerHTML=out.users.map(u=>
+    `<div class="dipl-item"><b style="min-width:110px">${esc(u.username)}</b>
+     <span class="hint" style="flex:1">${u.is_admin?"admin · ":""}$${u.daily_budget_usd}/day
+     · spent today: $${u.spent_today}</span>
+     <button class="btn mini ghost" onclick="removeUser('${esc(u.username)}')">remove</button></div>`)
+    .join("")||'<p class="hint">No accounts yet — local mode, no login.</p>';
+}
+
+async function addUser(){
+  try{
+    await api("/api/users",{action:"add",
+      username:document.getElementById("u-name").value.trim(),
+      password:document.getElementById("u-pass").value,
+      daily_budget_usd:parseFloat(document.getElementById("u-budget").value||"3"),
+      is_admin:document.getElementById("u-admin").checked});
+    document.getElementById("u-name").value="";document.getElementById("u-pass").value="";
+    loadUsers();
+  }catch(e){alert(e.message)}
+}
+async function removeUser(name){
+  if(!confirm("Remove account '"+name+"'?"))return;
+  await api("/api/users",{action:"remove",username:name});loadUsers();
 }
 
 /* ── war room chat ── */
@@ -397,6 +507,49 @@ document.getElementById("chatinput").addEventListener("keydown",e=>{
 });
 
 refresh();
+</script>
+</body>
+</html>
+"""
+
+LOGIN_HTML = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GAiL — Log in</title>
+<style>
+body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+  background:#12151b;color:#dce3ec;font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+.box{background:#1a1f27;border:1px solid #2c3543;border-radius:12px;padding:34px 38px;
+  width:320px;text-align:center}
+h1{font-size:22px;margin:0 0 2px}h1 span{color:#e0a458}
+p{color:#8b98a9;font-size:13.5px;margin:0 0 20px}
+input{display:block;width:100%;box-sizing:border-box;margin:8px 0;background:#212834;
+  border:1px solid #2c3543;color:#dce3ec;border-radius:6px;padding:10px 12px;font-size:14px}
+input:focus{outline:1px solid #e0a458}
+button{width:100%;margin-top:12px;background:#e0a458;color:#1a1408;border:none;
+  border-radius:6px;padding:10px;font-weight:700;font-size:14px;cursor:pointer}
+#err{color:#d1605e;font-size:13px;height:18px;margin-top:8px}
+</style>
+</head>
+<body>
+<form class="box" onsubmit="go(event)">
+  <h1>&#9876;&#65039; GA<span>i</span>L</h1>
+  <p>War room — members only</p>
+  <input id="u" placeholder="username" autocomplete="username" autofocus>
+  <input id="p" type="password" placeholder="password" autocomplete="current-password">
+  <button>Enter the war room</button>
+  <div id="err"></div>
+</form>
+<script>
+async function go(ev){
+  ev.preventDefault();
+  const r=await fetch("/api/login",{method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({username:u.value.trim(),password:p.value})});
+  if(r.ok)location.reload();
+  else document.getElementById("err").textContent=(await r.json()).error||"login failed";
+}
 </script>
 </body>
 </html>

@@ -144,7 +144,34 @@ def _run_ai(first_message: str | None, plan_mode: bool = False):
 
 def cmd_ui(args):
     from .web import serve
-    serve(port=args.port, open_browser=not args.no_browser)
+    serve(port=args.port, open_browser=not args.no_browser, host=args.host)
+
+
+def cmd_user(args):
+    from . import auth
+    cfg = config_mod.load()
+    conn = db.connect(cfg.db_path)
+    if args.action == "add":
+        import getpass
+        password = args.password or getpass.getpass(f"password for {args.username}: ")
+        auth.add_user(conn, args.username, password, is_admin=args.admin,
+                      daily_budget_usd=args.budget)
+        print(f"user '{args.username}' saved ({'admin' if args.admin else 'member'}, "
+              f"${args.budget}/day). Login is now required in the war room.")
+    elif args.action == "remove":
+        auth.remove_user(conn, args.username)
+        print(f"user '{args.username}' removed")
+    else:  # list
+        for r in conn.execute("SELECT username,is_admin,daily_budget_usd FROM users"):
+            print(f"  {r['username']:<16} {'admin' if r['is_admin'] else 'member':<7} "
+                  f"${r['daily_budget_usd']}/day")
+
+
+def cmd_ingest(args):
+    from . import discord_ingest
+    cfg = config_mod.load()
+    conn = db.connect(cfg.db_path)
+    print(discord_ingest.ingest(cfg, conn))
 
 
 def cmd_ask(args):
@@ -197,10 +224,25 @@ def main(argv=None):
 
     sp = sub.add_parser("ui", help="open the GAiL war room in your browser (no terminal needed)")
     sp.add_argument("--port", type=int, default=8765)
+    sp.add_argument("--host", default=None, help="bind address (default from gail.json)")
     sp.add_argument("--no-browser", action="store_true")
     sp.set_defaults(func=cmd_ui)
 
+    sp = sub.add_parser("user", help="manage war-room accounts (server mode)")
+    sp.add_argument("action", choices=["add", "remove", "list"])
+    sp.add_argument("username", nargs="?")
+    sp.add_argument("--password", help="omit to be prompted")
+    sp.add_argument("--admin", action="store_true")
+    sp.add_argument("--budget", type=float, default=3.0, help="daily AI budget in USD")
+    sp.set_defaults(func=cmd_user)
+
+    sp = sub.add_parser("ingest", help="pull member intel packages from Discord now")
+    sp.set_defaults(func=cmd_ingest)
+
     args = p.parse_args(argv)
+
+    if args.cmd == "user" and args.action in ("add", "remove") and not args.username:
+        p.error(f"user {args.action} needs a username")
 
     if args.cmd == "diplomacy":
         if args.action == "set" and (not args.tag or not args.relation):
