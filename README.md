@@ -39,11 +39,44 @@ landing planner), then let the AI do the leading.
    Imported from simple CSV files (see `examples/`).
 3. **Diplomacy** you declare: which tribes are allies, NAPs, enemies.
 
-## Setup
+## The War Room (recommended — no terminal needed)
 
 ```bash
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=sk-ant-...     # for the AI leader
+python -m gail ui
+```
+
+Your browser opens a local dashboard with everything in one place:
+
+- **War Room** — chat with the AI leader; answers stream in with the tool calls it made
+- **Dashboard** — data freshness, tribe summary, one-click world-data sync
+- **Intel** — drop in the CSVs your members share (troops / incomings / buildings)
+- **Diplomacy** — search any tribe on the world, mark it ally / NAP / enemy
+- **Settings** — world, your tribe tag, server UTC offset, Anthropic API key
+
+Everything runs and stays on your computer (the server binds to 127.0.0.1 only;
+the API key is saved in your local `gail.json`).
+
+### One-click exe (portable)
+
+Build once on a Windows machine (needs Python installed only for the build):
+
+```
+scripts\build_exe.bat        →  dist\GAiL.exe
+```
+
+`GAiL.exe` is self-contained — double-click it and the war room opens. It keeps
+`gail.json` and `gail_data\` next to the exe, so the whole folder is portable:
+zip it and hand it to the next leader, settings and intel included.
+(macOS/Linux: `bash scripts/build_exe.sh` → `dist/GAiL`.)
+
+**How it works:** see the flow diagrams in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## CLI setup (optional, for power users / cron)
+
+```bash
+pip install -r requirements.txt
+export ANTHROPIC_API_KEY=sk-ant-...     # or save the key in Settings / gail.json
 
 python -m gail init --world en154       # or us154, de154, ... (world 154)
 python -m gail sync                     # pull world data into gail_data/gail.db
@@ -106,6 +139,18 @@ Example things to ask:
 - "Rank BigBad's members by ODA — who are the fighters?"
 - "We have 6 incomings tagged — cross-reference origins, is this one player or a group op?"
 - "Plan fakes from our east flank to screen the real op."
+
+## How does it know my tribe / allies / enemies?
+
+The game publishes no diplomacy data (TWStats doesn't have it either), so:
+
+1. **Your tribe** — you set the tag once in Settings; GAiL matches it against the
+   synced tribe list.
+2. **Allies / NAPs / enemies** — leadership declares them in the Diplomacy tab
+   (or `python -m gail diplomacy set <TAG> enemy`). This is the source of truth.
+3. **AI suggestions** — GAiL sees conquer history and your imported incomings, so it
+   can flag *suspected* hostiles ("6 of our villages taken by tribe X this week —
+   declare them enemy?"), but it never acts on a guess; you confirm in Diplomacy.
 
 ## Import formats (what members share)
 

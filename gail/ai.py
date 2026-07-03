@@ -115,7 +115,7 @@ class GailAI:
         # Read-only connection: the model can never write, whatever SQL it sends.
         self.conn = db.connect(cfg.db_path, readonly=True)
         self.unit_speeds = twdata.get_unit_speeds(self.conn)
-        self.client = anthropic.Anthropic()
+        self.client = anthropic.Anthropic(api_key=cfg.anthropic_api_key or None)
         self.messages = []
         self.system = self._build_system()
 
@@ -236,8 +236,14 @@ HOW TO OPERATE:
 
     # ── the loop ────────────────────────────────────────────────────────────
 
-    def ask(self, user_message: str, echo=print) -> str:
-        """One user turn: streams Claude's answer, running tools until done."""
+    def ask(self, user_message: str, on_text=None, on_tool=None) -> str:
+        """One user turn: streams Claude's answer, running tools until done.
+
+        on_text(chunk)       — called for each streamed text fragment
+        on_tool(name, input) — called each time the model uses a tool
+        """
+        on_text = on_text or (lambda t: None)
+        on_tool = on_tool or (lambda name, args: None)
         self.messages.append({"role": "user", "content": user_message})
         final_text = []
 
@@ -252,25 +258,23 @@ HOW TO OPERATE:
                 messages=self.messages,
             ) as stream:
                 for text in stream.text_stream:
-                    echo(text, end="", flush=True)
+                    on_text(text)
                     final_text.append(text)
                 response = stream.get_final_message()
 
             self.messages.append({"role": "assistant", "content": response.content})
 
             if response.stop_reason != "tool_use":
-                echo("")  # newline after the streamed answer
                 return "".join(final_text)
 
             tool_results = []
             for block in response.content:
                 if block.type == "tool_use":
-                    echo(f"\n  [{block.name}] {json.dumps(block.input)[:160]}", flush=True)
+                    on_tool(block.name, block.input)
                     result = self._run_tool(block.name, block.input)
                     tool_results.append({
                         "type": "tool_result",
                         "tool_use_id": block.id,
                         "content": result,
                     })
-            echo("")
             self.messages.append({"role": "user", "content": tool_results})

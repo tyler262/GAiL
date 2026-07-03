@@ -38,6 +38,7 @@ class Config:
     server_utc_offset_hours: float = 0.0
     base_url: str = ""  # override; otherwise derived from world
     data_dir: str = DATA_DIR
+    anthropic_api_key: str = ""  # optional; env ANTHROPIC_API_KEY also works
     diplomacy: dict = field(default_factory=dict)  # kept in DB; here only for reference
 
     @property
@@ -58,7 +59,8 @@ def load(path: str = CONFIG_FILE) -> Config:
     p = Path(path)
     if p.exists():
         raw = json.loads(p.read_text())
-        for key in ("world", "my_tribe", "server_utc_offset_hours", "base_url", "data_dir"):
+        for key in ("world", "my_tribe", "server_utc_offset_hours", "base_url", "data_dir",
+                    "anthropic_api_key"):
             if key in raw:
                 setattr(cfg, key, raw[key])
     if os.environ.get("GAIL_WORLD"):
@@ -75,6 +77,7 @@ def save(cfg: Config, path: str = CONFIG_FILE) -> None:
                 "server_utc_offset_hours": cfg.server_utc_offset_hours,
                 "base_url": cfg.base_url,
                 "data_dir": cfg.data_dir,
+                "anthropic_api_key": cfg.anthropic_api_key,
             },
             indent=2,
         )

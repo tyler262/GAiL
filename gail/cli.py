@@ -116,13 +116,14 @@ def _run_ai(first_message: str | None, plan_mode: bool = False):
         sys.exit("No database yet — run: python -m gail init && python -m gail sync")
     from .ai import GailAI  # imported lazily so data commands work without the SDK
 
-    def echo(text="", end="\n", flush=False):
-        print(text, end=end, flush=flush)
+    on_text = lambda t: print(t, end="", flush=True)
+    on_tool = lambda name, args: print(f"\n  [{name}] {json.dumps(args)[:160]}", flush=True)
 
     ai = GailAI(cfg)
     if first_message:
         msg = (PLAN_PREAMBLE + first_message) if plan_mode else first_message
-        ai.ask(msg, echo=echo)
+        ai.ask(msg, on_text=on_text, on_tool=on_tool)
+        print()
         if not sys.stdin.isatty():
             return
     else:
@@ -137,7 +138,13 @@ def _run_ai(first_message: str | None, plan_mode: bool = False):
         if not line:
             return
         print()
-        ai.ask(line, echo=echo)
+        ai.ask(line, on_text=on_text, on_tool=on_tool)
+        print()
+
+
+def cmd_ui(args):
+    from .web import serve
+    serve(port=args.port, open_browser=not args.no_browser)
 
 
 def cmd_ask(args):
@@ -187,6 +194,11 @@ def main(argv=None):
     sp = sub.add_parser("plan", help="ask the AI leader for a full operation plan")
     sp.add_argument("objective", nargs="+")
     sp.set_defaults(func=cmd_plan)
+
+    sp = sub.add_parser("ui", help="open the GAiL war room in your browser (no terminal needed)")
+    sp.add_argument("--port", type=int, default=8765)
+    sp.add_argument("--no-browser", action="store_true")
+    sp.set_defaults(func=cmd_ui)
 
     args = p.parse_args(argv)
 
